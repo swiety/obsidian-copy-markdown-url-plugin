@@ -21,9 +21,7 @@ export default class CopyMarkdownUrlPlugin extends Plugin {
   private async copyMarkdownUrlForFile(file: TFile): Promise<void> {
     const vaultName = this.app.vault.getName();
     const url = toObsidianOpenUrl(vaultName, file.path);
-    const title =
-      this.app.metadataCache.fileToLinktext(file, file.path, false) ||
-      file.basename;
+    const title = file.basename;
     const markdown = `[${title}](${url})`;
 
     await writeToClipboard(markdown);
