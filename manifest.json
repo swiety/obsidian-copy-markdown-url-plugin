@@ -1,0 +1,11 @@
+{
+  "id": "copy-markdown-url",
+  "name": "Copy Markdown URL",
+  "version": "0.0.1",
+  "minAppVersion": "1.5.0",
+  "description": "Copy a Markdown link (obsidian:// URL) to the current note.",
+  "author": "Piotr Święcicki",
+  "authorUrl": "https://www.linkedin.com/in/pswiecicki/",
+  "isDesktopOnly": false
+}
+

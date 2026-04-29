@@ -1,0 +1,25 @@
+{
+  "name": "obsidian-copy-markdown-url-plugin",
+  "version": "0.0.1",
+  "description": "Obsidian plugin: copy Markdown URL for current note",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node esbuild.config.mjs",
+    "build": "node esbuild.config.mjs production",
+    "lint": "eslint .",
+    "format": "prettier --write ."
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2",
+    "@typescript-eslint/eslint-plugin": "^8.32.0",
+    "@typescript-eslint/parser": "^8.32.0",
+    "builtin-modules": "^4.0.0",
+    "esbuild": "^0.25.4",
+    "eslint": "^9.22.0",
+    "globals": "^16.0.0",
+    "obsidian": "^1.8.7",
+    "prettier": "^3.5.3",
+    "typescript": "^5.8.3"
+  }
+}
