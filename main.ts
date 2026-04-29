@@ -1,4 +1,4 @@
-import { Notice, Plugin } from "obsidian";
+import { Notice, Plugin, TFile } from "obsidian";
 
 function toObsidianOpenUrl(vaultName: string, filePath: string): string {
   const vault = encodeURIComponent(vaultName);
@@ -18,6 +18,18 @@ async function writeToClipboard(text: string): Promise<void> {
 }
 
 export default class CopyMarkdownUrlPlugin extends Plugin {
+  private async copyMarkdownUrlForFile(file: TFile): Promise<void> {
+    const vaultName = this.app.vault.getName();
+    const url = toObsidianOpenUrl(vaultName, file.path);
+    const title =
+      this.app.metadataCache.fileToLinktext(file, file.path, false) ||
+      file.basename;
+    const markdown = `[${title}](${url})`;
+
+    await writeToClipboard(markdown);
+    new Notice("Copied Markdown link to clipboard.");
+  }
+
   override async onload(): Promise<void> {
     this.addCommand({
       id: "copy-markdown-url-current-note",
@@ -35,22 +47,35 @@ export default class CopyMarkdownUrlPlugin extends Plugin {
           return;
         }
 
-        const vaultName = this.app.vault.getName();
-        const url = toObsidianOpenUrl(vaultName, file.path);
-        const title =
-          this.app.metadataCache.fileToLinktext(file, file.path, false) ||
-          file.basename;
-        const markdown = `[${title}](${url})`;
-
         try {
-          await writeToClipboard(markdown);
-          new Notice("Copied Markdown link to clipboard.");
+          await this.copyMarkdownUrlForFile(file);
         } catch (err) {
           console.error(err);
           new Notice("Failed to copy to clipboard.");
         }
       }
     });
+
+    this.registerEvent(
+      this.app.workspace.on("file-menu", (menu, file) => {
+        if (!(file instanceof TFile)) return;
+
+        menu.addSeparator();
+        menu.addItem((item) => {
+          item
+            .setTitle("Copy Markdown URL")
+            .setIcon("link")
+            .onClick(async () => {
+              try {
+                await this.copyMarkdownUrlForFile(file);
+              } catch (err) {
+                console.error(err);
+                new Notice("Failed to copy to clipboard.");
+              }
+            });
+        });
+      })
+    );
   }
 }
 
