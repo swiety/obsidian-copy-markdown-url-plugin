@@ -18,10 +18,16 @@ async function writeToClipboard(text: string): Promise<void> {
 }
 
 export default class CopyMarkdownUrlPlugin extends Plugin {
-  async onload(): Promise<void> {
+  override async onload(): Promise<void> {
     this.addCommand({
       id: "copy-markdown-url-current-note",
       name: "Copy Markdown URL of current note",
+      hotkeys: [
+        {
+          modifiers: ["Ctrl", "Meta", "Alt"],
+          key: "c"
+        }
+      ],
       callback: async () => {
         const file = this.app.workspace.getActiveFile();
         if (!file) {
