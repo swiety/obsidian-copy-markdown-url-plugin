@@ -34,7 +34,7 @@ export default class CopyMarkdownUrlPlugin extends Plugin {
       name: "Copy Markdown URL of current note",
       hotkeys: [
         {
-          modifiers: ["Ctrl", "Meta", "Alt"],
+          modifiers: ["Meta", "Ctrl", "Alt"],
           key: "c"
         }
       ],
