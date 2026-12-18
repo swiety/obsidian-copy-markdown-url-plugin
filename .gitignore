@@ -6,3 +6,5 @@ dist/
 main.js
 main.js.map
 
+# Local deployment to a personal vault
+/deploy-local.sh
