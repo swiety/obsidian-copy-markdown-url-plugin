@@ -1,6 +1,7 @@
 {
   "name": "obsidian-copy-markdown-url-plugin",
   "version": "0.1.0",
+  "license": "MIT",
   "description": "Obsidian plugin: copy Markdown URL for current note",
   "private": true,
   "type": "module",

@@ -35,3 +35,7 @@ The page accepts only vault and file parameters and builds an Obsidian open acti
 ## Development
 
 Use `npm run dev` for watch mode. Run `npm test` (Node 22.18+ with native TypeScript support), and `npm run build` before installing. The production build runs `npm run lint` (ESLint and TypeScript) before bundling. Use `npm run typecheck` to run only the TypeScript checks.
+
+## License
+
+The plugin and the optional HTTPS redirect page are available under the [MIT License](LICENSE). Include the copyright and license notice when redistributing either one.
