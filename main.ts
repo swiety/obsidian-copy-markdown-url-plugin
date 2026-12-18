@@ -1,79 +1,291 @@
-import { Notice, Plugin, TFile } from "obsidian";
+import {
+  App,
+  FuzzySuggestModal,
+  HeadingCache,
+  Menu,
+  Notice,
+  Plugin,
+  PluginSettingTab,
+  resolveSubpath,
+  Setting,
+  stripHeadingForLink,
+  TFile,
+  View
+} from "obsidian";
+import { markdownLink, Mode, Settings, Target, validRedirector } from "./links";
 
-function toObsidianOpenUrl(vaultName: string, filePath: string): string {
-  const vault = encodeURIComponent(vaultName);
-  const file = encodeURIComponent(filePath);
-  return `obsidian://open?vault=${vault}&file=${file}`;
-}
+const modes: Record<Mode, string> = {
+  full: "Copy Markdown URL",
+  local: "Copy local Markdown link",
+  https: "Copy HTTPS Markdown link"
+};
 
-async function writeToClipboard(text: string): Promise<void> {
-  // Obsidian runs in an Electron environment; navigator.clipboard is usually available.
-  // Keep a tiny fallback for environments where it isn't.
-  if (navigator?.clipboard?.writeText) {
-    await navigator.clipboard.writeText(text);
-    return;
+// Outline virtualizes its rows. Match the actual row instead of indexing visible DOM nodes.
+type Outline = View & {
+  file?: TFile;
+  cachedHeadingDom?: { selfEl: HTMLElement; heading: HeadingCache }[];
+};
+
+type Destination = HeadingCache | string;
+
+class TargetPicker extends FuzzySuggestModal<Destination> {
+  constructor(
+    app: App,
+    private targets: Destination[],
+    private choose: (target: Destination) => void
+  ) {
+    super(app);
+    this.setPlaceholder("Find a heading or ^block ID");
   }
-
-  throw new Error("Clipboard API is unavailable.");
+  getItems() {
+    return this.targets;
+  }
+  getItemText(item: Destination) {
+    return typeof item === "string"
+      ? "^" + item
+      : item.heading + " (line " + (item.position.start.line + 1) + ")";
+  }
+  onChooseItem(item: Destination) {
+    this.choose(item);
+  }
 }
 
 export default class CopyMarkdownUrlPlugin extends Plugin {
-  private async copyMarkdownUrlForFile(file: TFile): Promise<void> {
-    const vaultName = this.app.vault.getName();
-    const url = toObsidianOpenUrl(vaultName, file.path);
-    const title = file.basename;
-    const markdown = `[${title}](${url})`;
+  override settings: Settings = { prefix: "Obsidian: ", redirector: "" };
 
-    await writeToClipboard(markdown);
-    new Notice("Copied Markdown link to clipboard.");
-  }
+  override async onload() {
+    Object.assign(this.settings, await this.loadData());
+    this.addSettingTab(new LinkSettings(this.app, this));
 
-  override async onload(): Promise<void> {
-    this.addCommand({
-      id: "copy-markdown-url-current-note",
-      name: "Copy Markdown URL of current note",
-      hotkeys: [
-        {
-          modifiers: ["Meta", "Ctrl", "Alt"],
-          key: "c"
-        }
-      ],
-      callback: async () => {
-        const file = this.app.workspace.getActiveFile();
-        if (!file) {
-          new Notice("No active file to copy a link for.");
-          return;
-        }
+    for (const mode of Object.keys(modes) as Mode[]) {
+      const suffix = mode === "full" ? "" : "-" + mode;
+      this.addCommand({
+        id: "copy-markdown-url-current-note" + suffix,
+        name: modes[mode] + " of current note",
+        hotkeys:
+          mode === "full"
+            ? [{ modifiers: ["Meta", "Ctrl", "Alt"], key: "c" }]
+            : [],
+        callback: () => this.copy(mode, this.app.workspace.getActiveFile())
+      });
+      this.addCommand({
+        id: "copy-markdown-url-target" + suffix,
+        name: modes[mode] + " to heading or block…",
+        callback: () => this.pick(mode, this.app.workspace.getActiveFile())
+      });
+    }
 
-        try {
-          await this.copyMarkdownUrlForFile(file);
-        } catch (err) {
-          console.error(err);
-          new Notice("Failed to copy to clipboard.");
-        }
-      }
-    });
-
+    const workspace = this.app.workspace;
     this.registerEvent(
-      this.app.workspace.on("file-menu", (menu, file) => {
-        if (!(file instanceof TFile)) return;
-
-        menu.addSeparator();
-        menu.addItem((item) => {
-          item
-            .setTitle("Copy Markdown URL")
-            .setIcon("link")
-            .onClick(async () => {
-              try {
-                await this.copyMarkdownUrlForFile(file);
-              } catch (err) {
-                console.error(err);
-                new Notice("Failed to copy to clipboard.");
-              }
-            });
-        });
+      workspace.on("file-menu", (menu, file) => {
+        if (file instanceof TFile) this.addLinks(menu, file);
       })
     );
+    this.registerEvent(
+      workspace.on("editor-menu", (menu, editor, info) => {
+        const file = info.file;
+        if (!file) return;
+        const line = editor.getCursor().line;
+        const cache = this.app.metadataCache.getFileCache(file);
+        const heading = cache?.headings?.find(
+          (h) => h.position.start.line === line
+        );
+        const block = Object.values(cache?.blocks ?? {}).find(
+          (b) => b.position.start.line <= line && line <= b.position.end.line
+        );
+        if (heading) this.addLinks(menu, file, heading);
+        else if (block) this.addLinks(menu, file, block.id);
+      })
+    );
+
+    const listen = (doc: Document) =>
+      this.registerDomEvent(
+        doc,
+        "contextmenu",
+        (event) => {
+          const element = event.target;
+          if (
+            event.defaultPrevented ||
+            !doc.defaultView ||
+            !(element instanceof doc.defaultView.Element)
+          )
+            return;
+          for (const leaf of workspace.getLeavesOfType("outline")) {
+            const view = leaf.view as Outline;
+            if (!view.file || !view.containerEl.contains(element)) continue;
+            const row = view.cachedHeadingDom?.find((item) =>
+              item.selfEl.contains(element)
+            );
+            if (
+              !row &&
+              (!element.closest(".view-content") ||
+                element.closest(
+                  "input, textarea, button, [contenteditable=true]"
+                ))
+            )
+              return;
+            const menu = new Menu();
+            if (row) this.addLinks(menu, view.file, row.heading);
+            const file = view.file;
+            menu.addItem((item) =>
+              item
+                .setTitle("Link to heading or named block…")
+                .setIcon("list")
+                .onClick(() => this.pickFromMenu(file, event))
+            );
+            event.preventDefault();
+            event.stopPropagation();
+            menu.showAtMouseEvent(event);
+            return;
+          }
+        },
+        { capture: true }
+      );
+    listen(document);
+    this.registerEvent(
+      workspace.on("window-open", (_, win) => listen(win.document))
+    );
+  }
+
+  private pickFromMenu(file: TFile, event: MouseEvent) {
+    const menu = new Menu();
+    this.forModes(menu, (mode) => this.pick(mode, file));
+    menu.showAtMouseEvent(event);
+  }
+
+  private forModes(menu: Menu, run: (mode: Mode) => void) {
+    for (const mode of Object.keys(modes) as Mode[]) {
+      if (mode === "https" && !validRedirector(this.settings.redirector))
+        continue;
+      menu.addItem((item) =>
+        item
+          .setTitle(modes[mode])
+          .setIcon("link")
+          .onClick(() => run(mode))
+      );
+    }
+  }
+
+  private addLinks(menu: Menu, file: TFile, target?: Destination) {
+    menu.addSeparator();
+    this.forModes(menu, (mode) => this.copy(mode, file, target));
+  }
+
+  private pick(mode: Mode, file: TFile | null) {
+    if (!file) return void new Notice("No active file.");
+    const cache = this.app.metadataCache.getFileCache(file);
+    const targets = [
+      ...(cache?.headings ?? []),
+      ...Object.values(cache?.blocks ?? {}).map((b) => b.id)
+    ];
+    if (!targets.length)
+      return void new Notice("No headings or named blocks found.");
+    new TargetPicker(this.app, targets, (target) =>
+      this.copy(mode, file, target)
+    ).open();
+  }
+
+  private headingTarget(
+    file: TFile,
+    heading: HeadingCache
+  ): Target | undefined {
+    const cache = this.app.metadataCache.getFileCache(file);
+    let path = "#" + stripHeadingForLink(heading.heading);
+    // Qualify repeated headings with their parents when needed.
+    if (
+      cache &&
+      resolveSubpath(cache, path)?.start.line !== heading.position.start.line
+    ) {
+      let level = heading.level;
+      for (const parent of [...(cache.headings ?? [])].reverse()) {
+        if (
+          parent.position.start.line >= heading.position.start.line ||
+          parent.level >= level
+        )
+          continue;
+        path = "#" + stripHeadingForLink(parent.heading) + path;
+        level = parent.level;
+        if (
+          resolveSubpath(cache, path)?.start.line ===
+          heading.position.start.line
+        )
+          break;
+      }
+    }
+    if (
+      !cache ||
+      resolveSubpath(cache, path)?.start.line !== heading.position.start.line
+    )
+      return undefined;
+    return { name: heading.heading, path };
+  }
+
+  private async copy(
+    mode: Mode,
+    file: TFile | null,
+    destination?: Destination
+  ) {
+    if (!file) return void new Notice("No active file.");
+    if (mode === "https" && !validRedirector(this.settings.redirector))
+      return void new Notice(
+        "Configure an HTTPS redirector in Copy Markdown URL settings."
+      );
+    const target =
+      typeof destination === "string"
+        ? { name: "^" + destination, path: "#^" + destination }
+        : destination && this.headingTarget(file, destination);
+    if (destination && !target)
+      return void new Notice(
+        "Cannot uniquely link this heading. Use a named block instead."
+      );
+    try {
+      await navigator.clipboard.writeText(
+        markdownLink(
+          mode,
+          this.settings,
+          this.app.vault.getName(),
+          file,
+          target
+        )
+      );
+      new Notice("Copied Markdown link to clipboard.");
+    } catch {
+      new Notice("Failed to copy to clipboard.");
+    }
   }
 }
 
+class LinkSettings extends PluginSettingTab {
+  constructor(
+    app: App,
+    private plugin: CopyMarkdownUrlPlugin
+  ) {
+    super(app, plugin);
+  }
+  override display() {
+    this.containerEl.empty();
+    new Setting(this.containerEl)
+      .setName("Link prefix")
+      .setDesc("Include any trailing space. Applies to full and HTTPS links.")
+      .addText((field) =>
+        field.setValue(this.plugin.settings.prefix).onChange(async (value) => {
+          this.plugin.settings.prefix = value;
+          await this.plugin.saveData(this.plugin.settings);
+        })
+      );
+    new Setting(this.containerEl)
+      .setName("HTTPS redirector")
+      .setDesc(
+        "Host redirect/index.html yourself. Enter its HTTPS URL without query or fragment. Leave empty to disable."
+      )
+      .addText((field) =>
+        field
+          .setPlaceholder("https://example.org/open/")
+          .setValue(this.plugin.settings.redirector)
+          .onChange(async (value) => {
+            this.plugin.settings.redirector = value.trim();
+            await this.plugin.saveData(this.plugin.settings);
+          })
+      );
+  }
+}
