@@ -57,11 +57,22 @@ test("Outline uses its own file and disambiguates headings, editor links a named
       start: { line: path === "#B#Plan" ? 3 : 1 }
     })
   };
+  const clipboard = {
+    writeText: (text) => (copied = text),
+    write: (items) => (copied = items)
+  };
   runInNewContext(bundle.outputFiles[0].text, {
     module,
     require: () => obsidian,
     document: { defaultView: { Element } },
-    navigator: { clipboard: { writeText: (text) => (copied = text) } }
+    navigator: { clipboard },
+    URL,
+    Blob,
+    ClipboardItem: class {
+      constructor(data) {
+        this.data = data;
+      }
+    }
   });
   const plugin = new module.exports.default();
   const headings = ["A", "Plan", "B", "Plan"].map((heading, line) => ({
@@ -106,4 +117,21 @@ test("Outline uses its own file and disambiguates headings, editor links a named
   );
   await items["Copy local Markdown link"]();
   assert.equal(copied, "[Doc #^mail](Dir/Doc.md#^mail)");
+
+  await items["Copy HTTPS link"]();
+  const url = "https://example.org/#vault=Vault&file=Dir%2FDoc.md%23%5Email";
+  assert.equal(copied.length, 1);
+  const { data } = copied[0];
+  assert.equal(data["text/html"].type, "text/html");
+  assert.equal(data["text/plain"].type, "text/plain");
+  assert.equal(await data["text/plain"].text(), url);
+  assert.equal(
+    await data["text/html"].text(),
+    '<a href="https://example.org/#vault=Vault&amp;file=Dir%2FDoc.md%23%5Email">Obsidian: Vault: Doc #^mail</a>'
+  );
+  clipboard.write = async () => {
+    throw new Error("Rich clipboard unavailable");
+  };
+  await items["Copy HTTPS link"]();
+  assert.equal(copied, url);
 });

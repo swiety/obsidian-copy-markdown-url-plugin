@@ -1,6 +1,6 @@
 # Copy Markdown URL for Obsidian
 
-Copy Markdown links to notes, headings and named blocks. The plugin works locally and makes no network requests.
+Copy Markdown or rich HTTPS links to notes, headings and named blocks. The plugin works locally and makes no network requests.
 
 ## Installation
 
@@ -19,7 +19,6 @@ Set **Link prefix** in plugin settings, including any desired trailing space. It
 ```markdown
 [Obsidian: Work: Meeting #Next steps](obsidian://open?vault=Work&file=Notes%2FMeeting.md%23Next%20steps)
 [Meeting #^anchor-xxx](Notes/Meeting.md#^anchor-xxx)
-[Obsidian: Work: Meeting #Next steps](https://example.org/open/#vault=Work&file=Notes%2FMeeting.md%23Next%20steps)
 ```
 
 [Obsidian URI](https://obsidian.md/help/uri) uses an encoded `#` inside the file parameter. Repeated headings are qualified with parent headings when needed. If Obsidian cannot resolve the selected heading uniquely, give the target paragraph a block ID.
@@ -28,7 +27,7 @@ Set **Link prefix** in plugin settings, including any desired trailing space. It
 
 1. Serve both files from `redirect/` together on a trusted static HTTPS host without analytics or injected scripts. Use a dedicated origin if possible. No backend or vault files are needed.
 2. Enter the final page URL in **HTTPS redirector**, e.g. `https://example.org/open/` for a directory serving `index.html`. Use no query or fragment. Leave it empty to hide HTTPS menu actions.
-3. Choose **Copy HTTPS Markdown link**. In editors without Markdown support use the URL inside the parentheses in the insert-link dialog. Recipients need Obsidian and the same vault and file. The browser may ask permission or require clicking **Open in Obsidian**.
+3. Choose **Copy HTTPS link** and paste normally (Cmd+V or Ctrl+V) into a rich text editor such as the Google Calendar event description. The clipboard contains a labeled HTML link and the raw HTTPS URL as plain text. If rich clipboard access fails, the plugin copies only the URL. Recipients need Obsidian and the same vault and file. The browser may ask permission or require clicking **Open in Obsidian**.
 
 The page accepts only vault and file parameters and builds an Obsidian open action. The [fragment](https://developer.mozilla.org/en-US/docs/Web/URI/Reference/Fragment) stays out of the HTTP request. The host can still log visits and change the JavaScript. Page scripts, browser history and services where you paste the link can see the target. Encoding provides no encryption. Avoid sensitive names in shared links.
 

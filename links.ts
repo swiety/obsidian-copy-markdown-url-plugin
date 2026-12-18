@@ -29,18 +29,25 @@ export function validRedirector(value: string): boolean {
   }
 }
 
-export function markdownLink(
+function escapeHtml(value: string) {
+  return value
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
+}
+
+export function clipboardContent(
   mode: Mode,
   settings: Settings,
   vault: string,
   file: { path: string; basename: string },
   target?: Target
-): string {
+): { text: string; html?: string } {
   const title =
     (mode === "local" ? "" : settings.prefix + vault + ": ") +
     file.basename +
     (target ? " #" + target.name : "");
-  const label = title.replace(/[\\[\]*_`]/g, "\\$&");
   const subpath = target?.path ?? "";
   let url: string;
   if (mode === "local") {
@@ -66,5 +73,12 @@ export function markdownLink(
       url = "obsidian://open?" + params;
     }
   }
-  return `[${label}](${url})`;
+  if (mode === "https") {
+    return {
+      text: url,
+      html: `<a href="${escapeHtml(url)}">${escapeHtml(title)}</a>`
+    };
+  }
+  const label = title.replace(/[\\[\]*_`]/g, "\\$&");
+  return { text: `[${label}](${url})` };
 }

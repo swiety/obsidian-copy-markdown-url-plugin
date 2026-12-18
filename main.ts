@@ -12,12 +12,18 @@ import {
   TFile,
   View
 } from "obsidian";
-import { markdownLink, Mode, Settings, Target, validRedirector } from "./links";
+import {
+  clipboardContent,
+  Mode,
+  Settings,
+  Target,
+  validRedirector
+} from "./links";
 
 const modes: Record<Mode, string> = {
   full: "Copy Markdown URL",
   local: "Copy local Markdown link",
-  https: "Copy HTTPS Markdown link"
+  https: "Copy HTTPS link"
 };
 
 // Outline virtualizes its rows. Match the actual row instead of indexing visible DOM nodes.
@@ -239,16 +245,30 @@ export default class CopyMarkdownUrlPlugin extends Plugin {
         "Cannot uniquely link this heading. Use a named block instead."
       );
     try {
-      await navigator.clipboard.writeText(
-        markdownLink(
-          mode,
-          this.settings,
-          this.app.vault.getName(),
-          file,
-          target
-        )
+      const { text, html } = clipboardContent(
+        mode,
+        this.settings,
+        this.app.vault.getName(),
+        file,
+        target
       );
-      new Notice("Copied Markdown link to clipboard.");
+      if (html) {
+        try {
+          await navigator.clipboard.write([
+            new ClipboardItem({
+              "text/html": new Blob([html], { type: "text/html" }),
+              "text/plain": new Blob([text], { type: "text/plain" })
+            })
+          ]);
+          new Notice("Copied HTTPS link to clipboard.");
+        } catch {
+          await navigator.clipboard.writeText(text);
+          new Notice("Rich text unavailable. Copied the HTTPS URL only.");
+        }
+      } else {
+        await navigator.clipboard.writeText(text);
+        new Notice("Copied Markdown link to clipboard.");
+      }
     } catch {
       new Notice("Failed to copy to clipboard.");
     }

@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.1
+
+### Changed
+
+- **Copy HTTPS link** now copies a labeled HTML link for rich text editors and a plain HTTPS URL for text fields. If the clipboard rejects HTML, the plugin copies the URL alone. Full Obsidian and local links still use Markdown.
+
 ## 0.1.0
 
 ### Added

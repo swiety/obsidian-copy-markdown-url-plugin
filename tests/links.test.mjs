@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
-import { markdownLink, validRedirector } from "../links.ts";
+import { clipboardContent, validRedirector } from "../links.ts";
 
 const settings = {
   prefix: "Obsidian: ",
@@ -19,21 +19,21 @@ const params =
   "vault=My%20Vault&file=A%20%26%20B%2F%C5%BB%C3%B3%C5%82%C4%87%20%281%29.md";
 test("full links encode subpaths within file", () => {
   assert.equal(
-    markdownLink("full", settings, vault, file, block),
+    clipboardContent("full", settings, vault, file, block).text,
     `[Obsidian: My Vault: Żółć (1) #^anchor-xxx-2026-12-18](obsidian://open?${params}%23%5Eanchor-xxx-2026-12-18)`
   );
   assert.equal(
-    markdownLink("full", { ...settings, prefix: "" }, vault, file),
+    clipboardContent("full", { ...settings, prefix: "" }, vault, file).text,
     `[My Vault: Żółć (1)](obsidian://open?${params})`
   );
 });
 test("local links keep path separators and omit vault and prefix", () => {
   assert.equal(
-    markdownLink("local", settings, vault, file, heading),
+    clipboardContent("local", settings, vault, file, heading).text,
     "[Żółć (1) #Plan dnia](A%20%26%20B/%C5%BB%C3%B3%C5%82%C4%87%20%281%29.md#%C5%9Aroda#Plan%20dnia)"
   );
   assert.match(
-    markdownLink("local", settings, vault, file, block),
+    clipboardContent("local", settings, vault, file, block).text,
     /\.md#\^anchor-xxx-2026-12-18\)$/
   );
 });
@@ -65,8 +65,18 @@ function redirect(hash) {
   return destination;
 }
 test("HTTPS page reconstructs the open action from the fragment only", () => {
-  const md = markdownLink("https", settings, vault, file, heading);
-  const url = new URL(md.slice(md.indexOf("](") + 2, -1));
+  const { text, html } = clipboardContent(
+    "https",
+    settings,
+    vault,
+    file,
+    heading
+  );
+  const url = new URL(text);
+  assert.equal(
+    html,
+    `<a href="${text.replace("&", "&amp;")}">Obsidian: My Vault: Żółć (1) #Plan dnia</a>`
+  );
   assert.equal(url.href.split("#")[0], settings.redirector);
   const open = new URL(redirect(url.hash));
   assert.equal(open.host, "open");
@@ -78,4 +88,20 @@ test("HTTPS page reconstructs the open action from the fragment only", () => {
     "#vault=a"
   ])
     assert.equal(redirect(hash), undefined);
+});
+
+test("HTML escapes untrusted labels without Markdown backslashes", () => {
+  const { html } = clipboardContent(
+    "https",
+    { ...settings, prefix: '<img src=x> & "test" ' },
+    vault,
+    { ...file, basename: "[A_B]" },
+    block
+  );
+  assert.ok(
+    html.endsWith(
+      "&gt; &amp; &quot;test&quot; My Vault: [A_B] #^anchor-xxx-2026-12-18</a>"
+    )
+  );
+  assert.ok(!html.includes("<img"));
 });
