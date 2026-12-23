@@ -6,7 +6,9 @@ Open a pull request with a short description, regression tests and the Obsidian 
 
 ## Releases
 
-Update the manifest, package, lockfile, versions map and changelog together. Run the workflow manually to check the build and scan without publishing. Pushing a matching numeric tag such as `1.0.2` triggers publication. Only tag a reviewed commit.
+Update the manifest, package, lockfile, versions map and changelog together. Write a few user-facing bullets under an exact version heading such as `## 1.0.3`. Remove any `(unreleased)` suffix before tagging. The entire section up to the next version heading appears above GitHub’s generated release notes. Manual and tag runs reject missing, duplicate or empty entries.
+
+Preview the summary locally with `awk -v version="$(jq -r .version manifest.json)" -f scripts/release-notes.awk CHANGELOG.md`. Run the workflow manually to preview it in the build summary and check the build and scan without publishing. Pushing a matching numeric tag such as `1.0.2` triggers publication. Only tag a reviewed commit.
 
 The scan job updates ClamAV signatures and checks the two packaged files. If it fails, inspect the logs and resolve the detection or update failure before retrying. The release job verifies GitHub attestations against the tagged commit before publishing. To check a downloaded release, run the following for both files.
 

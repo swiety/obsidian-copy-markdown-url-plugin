@@ -28,6 +28,11 @@ jobs:
           if [[ "$GITHUB_REF_TYPE" == tag ]]; then
             test "$version" = "$GITHUB_REF_NAME"
           fi
+      - name: Prepare release summary
+        if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
+        run: |
+          awk -v version="$(jq -er .version manifest.json)" -f scripts/release-notes.awk CHANGELOG.md > release-notes.md
+          cat release-notes.md >> "$GITHUB_STEP_SUMMARY"
       - run: npm ci
       - run: npm audit --audit-level=moderate
       - run: npm test
@@ -40,6 +45,7 @@ jobs:
           path: |
             main.js
             manifest.json
+            release-notes.md
 
   scan:
     needs: build
@@ -83,4 +89,6 @@ jobs:
           for file in main.js manifest.json; do
             gh attestation verify "$file" --repo "$GITHUB_REPOSITORY" --source-digest "$GITHUB_SHA"
           done
-          gh release create "$GITHUB_REF_NAME" main.js manifest.json --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes
+          test -s release-notes.md
+          gh release create "$GITHUB_REF_NAME" main.js manifest.json --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --notes "$(cat release-notes.md)" --generate-notes
