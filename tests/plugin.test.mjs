@@ -13,14 +13,24 @@ test("Outline uses its own file and disambiguates headings, editor links a named
   });
   const module = {};
   const events = {};
-  let copied, items;
+  let copied, items, tab, saved;
+  const commands = [];
+  const fields = {};
+  const notices = [];
   class Element {}
   class Plugin {
     loadData() {
       return { redirector: "https://example.org/" };
     }
-    addSettingTab() {}
-    addCommand() {}
+    addSettingTab(value) {
+      tab = value;
+    }
+    addCommand(command) {
+      commands.push(command);
+    }
+    saveData(settings) {
+      saved = { ...settings };
+    }
     registerEvent() {}
     registerDomEvent(_, name, handler) {
       events[name] = handler;
@@ -51,7 +61,34 @@ test("Outline uses its own file and disambiguates headings, editor links a named
     Menu,
     PluginSettingTab: class {},
     FuzzySuggestModal: class {},
-    Notice: class {},
+    Notice: class {
+      constructor(message) {
+        notices.push(message);
+      }
+    },
+    Setting: class {
+      setName(name) {
+        this.name = name;
+        return this;
+      }
+      setDesc() {
+        return this;
+      }
+      addText(init) {
+        fields[this.name] = this;
+        init(this);
+      }
+      setPlaceholder() {
+        return this;
+      }
+      setValue(value) {
+        this.value = value;
+        return this;
+      }
+      onChange(fn) {
+        this.change = fn;
+      }
+    },
     stripHeadingForLink: (s) => s,
     resolveSubpath: (_, path) => ({
       start: { line: path === "#B#Plan" ? 3 : 1 }
@@ -100,6 +137,25 @@ test("Outline uses its own file and disambiguates headings, editor links a named
     metadataCache: { getFileCache: () => ({ headings, blocks }) }
   };
   await plugin.onload();
+  assert.equal(commands.length, 6);
+  assert.ok(commands.every((command) => !("hotkeys" in command)));
+  assert.equal(commands[0].id, "copy-markdown-url-current-note");
+  assert.deepEqual(
+    Array.from(tab.getSettingDefinitions(), (d) => d.control.key),
+    ["prefix", "redirector"]
+  );
+  await tab.setControlValue("prefix", "Work: ");
+  assert.equal(saved.prefix, "Work: ");
+  tab.containerEl = { empty() {} };
+  tab.display();
+  assert.equal(fields["Link prefix"].value, "Work: ");
+  assert.equal(fields["HTTPS redirector"].value, "https://example.org/");
+  fields["Link prefix"].change("Obsidian: ");
+  fields["HTTPS redirector"].change(" https://example.org/ ");
+  assert.deepEqual(saved, {
+    prefix: "Obsidian: ",
+    redirector: "https://example.org/"
+  });
   events.contextmenu({
     target: element,
     preventDefault() {},
@@ -132,6 +188,16 @@ test("Outline uses its own file and disambiguates headings, editor links a named
   clipboard.write = async () => {
     throw new Error("Rich clipboard unavailable");
   };
-  await items["Copy HTTPS link"]();
-  assert.equal(copied, url);
+  const fallback = new Promise((resolve) => {
+    clipboard.writeText = resolve;
+  });
+  assert.equal(items["Copy HTTPS link"](), undefined);
+  assert.equal(await fallback, url);
+
+  clipboard.writeText = async () => {
+    throw new Error("Permission denied");
+  };
+  items["Copy local Markdown link"]();
+  await new Promise(setImmediate);
+  assert.equal(notices.at(-1), "Failed to copy to clipboard.");
 });

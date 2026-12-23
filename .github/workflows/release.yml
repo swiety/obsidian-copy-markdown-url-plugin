@@ -1,0 +1,86 @@
+name: Check and release
+on:
+  pull_request:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+    tags: ['[0-9]+.[0-9]+.[0-9]+']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Check release metadata
+        run: |
+          version=$(jq -er .version manifest.json)
+          test "$version" = "$(jq -er .version package.json)"
+          test "$(jq -er --arg v "$version" '.[$v]' versions.json)" = "$(jq -er .minAppVersion manifest.json)"
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            test "$version" = "$GITHUB_REF_NAME"
+          fi
+      - run: npm ci
+      - run: npm audit --audit-level=moderate
+      - run: npm test
+      - run: npm run build
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: plugin
+          retention-days: 3
+          if-no-files-found: error
+          path: |
+            main.js
+            manifest.json
+
+  scan:
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: plugin
+      - name: Scan release assets with current ClamAV signatures
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clamav clamav-freshclam
+          sudo systemctl stop clamav-freshclam
+          sudo freshclam
+          clamscan --version
+          test -s main.js && test -s manifest.json || exit 1
+          clamscan --fail-if-cvd-older-than=2 main.js manifest.json
+
+  release:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: scan
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+      artifact-metadata: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: plugin
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: |
+            main.js
+            manifest.json
+      - name: Verify provenance and publish scanned files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for file in main.js manifest.json; do
+            gh attestation verify "$file" --repo "$GITHUB_REPOSITORY" --source-digest "$GITHUB_SHA"
+          done
+          gh release create "$GITHUB_REF_NAME" main.js manifest.json --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes

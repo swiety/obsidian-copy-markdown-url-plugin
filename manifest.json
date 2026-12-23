@@ -1,11 +1,11 @@
 {
   "id": "copy-markdown-url",
   "name": "Copy Markdown URL",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "minAppVersion": "1.5.0",
   "description": "Copy Markdown or rich HTTPS links to notes, headings and named blocks.",
   "author": "Piotr Święcicki",
-  "authorUrl": "https://www.linkedin.com/in/pswiecicki/",
+  "authorUrl": "https://github.com/swiety",
   "isDesktopOnly": false
 }
 

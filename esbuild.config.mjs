@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import esbuild from "esbuild";
-import builtins from "builtin-modules";
+import { builtinModules as builtins } from "node:module";
 import process from "process";
 
 const isProd = process.argv[2] === "production";

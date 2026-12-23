@@ -68,10 +68,6 @@ export default class CopyMarkdownUrlPlugin extends Plugin {
       this.addCommand({
         id: "copy-markdown-url-current-note" + suffix,
         name: modes[mode] + " of current note",
-        hotkeys:
-          mode === "full"
-            ? [{ modifiers: ["Meta", "Ctrl", "Alt"], key: "c" }]
-            : [],
         callback: () => this.copy(mode, this.app.workspace.getActiveFile())
       });
       this.addCommand({
@@ -226,7 +222,17 @@ export default class CopyMarkdownUrlPlugin extends Plugin {
     return { name: heading.heading, path };
   }
 
-  private async copy(
+  private copy(
+    mode: Mode,
+    file: TFile | null,
+    destination?: Destination
+  ): void {
+    void this.copyToClipboard(mode, file, destination).catch(() => {
+      new Notice("Failed to copy to clipboard.");
+    });
+  }
+
+  private async copyToClipboard(
     mode: Mode,
     file: TFile | null,
     destination?: Destination
@@ -244,33 +250,29 @@ export default class CopyMarkdownUrlPlugin extends Plugin {
       return void new Notice(
         "Cannot uniquely link this heading. Use a named block instead."
       );
-    try {
-      const { text, html } = clipboardContent(
-        mode,
-        this.settings,
-        this.app.vault.getName(),
-        file,
-        target
-      );
-      if (html) {
-        try {
-          await navigator.clipboard.write([
-            new ClipboardItem({
-              "text/html": new Blob([html], { type: "text/html" }),
-              "text/plain": new Blob([text], { type: "text/plain" })
-            })
-          ]);
-          new Notice("Copied HTTPS link to clipboard.");
-        } catch {
-          await navigator.clipboard.writeText(text);
-          new Notice("Rich text unavailable. Copied the HTTPS URL only.");
-        }
-      } else {
+    const { text, html } = clipboardContent(
+      mode,
+      this.settings,
+      this.app.vault.getName(),
+      file,
+      target
+    );
+    if (html) {
+      try {
+        await navigator.clipboard.write([
+          new ClipboardItem({
+            "text/html": new Blob([html], { type: "text/html" }),
+            "text/plain": new Blob([text], { type: "text/plain" })
+          })
+        ]);
+        new Notice("Copied HTTPS link to clipboard.");
+      } catch {
         await navigator.clipboard.writeText(text);
-        new Notice("Copied Markdown link to clipboard.");
+        new Notice("Rich text unavailable. Copied the HTTPS URL only.");
       }
-    } catch {
-      new Notice("Failed to copy to clipboard.");
+    } else {
+      await navigator.clipboard.writeText(text);
+      new Notice("Copied Markdown link to clipboard.");
     }
   }
 }
@@ -282,30 +284,51 @@ class LinkSettings extends PluginSettingTab {
   ) {
     super(app, plugin);
   }
+  override getSettingDefinitions() {
+    return [
+      {
+        name: "Link prefix",
+        desc: "Include any trailing space. Applies to full and HTTPS links.",
+        control: { type: "text", key: "prefix" } as const
+      },
+      {
+        name: "HTTPS redirector",
+        desc: "Host redirect/index.html yourself. Enter its HTTPS URL without query or fragment. Leave empty to disable.",
+        control: {
+          type: "text",
+          key: "redirector",
+          placeholder: "https://example.org/open/"
+        } as const
+      }
+    ];
+  }
+
+  override async setControlValue(key: string, value: unknown) {
+    if ((key !== "prefix" && key !== "redirector") || typeof value !== "string")
+      return;
+    this.plugin.settings[key] = key === "redirector" ? value.trim() : value;
+    try {
+      await this.plugin.saveData(this.plugin.settings);
+    } catch {
+      new Notice("Failed to save link settings.");
+    }
+  }
+
+  // Obsidian before 1.13 renders settings imperatively.
   override display() {
     this.containerEl.empty();
-    new Setting(this.containerEl)
-      .setName("Link prefix")
-      .setDesc("Include any trailing space. Applies to full and HTTPS links.")
-      .addText((field) =>
-        field.setValue(this.plugin.settings.prefix).onChange(async (value) => {
-          this.plugin.settings.prefix = value;
-          await this.plugin.saveData(this.plugin.settings);
-        })
-      );
-    new Setting(this.containerEl)
-      .setName("HTTPS redirector")
-      .setDesc(
-        "Host redirect/index.html yourself. Enter its HTTPS URL without query or fragment. Leave empty to disable."
-      )
-      .addText((field) =>
-        field
-          .setPlaceholder("https://example.org/open/")
-          .setValue(this.plugin.settings.redirector)
-          .onChange(async (value) => {
-            this.plugin.settings.redirector = value.trim();
-            await this.plugin.saveData(this.plugin.settings);
-          })
-      );
+    for (const { name, desc, control } of this.getSettingDefinitions()) {
+      new Setting(this.containerEl)
+        .setName(name)
+        .setDesc(desc)
+        .addText((field) => {
+          if (control.placeholder) field.setPlaceholder(control.placeholder);
+          field
+            .setValue(this.plugin.settings[control.key])
+            .onChange((value) => {
+              void this.setControlValue(control.key, value);
+            });
+        });
+    }
   }
 }
